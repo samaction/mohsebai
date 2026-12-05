@@ -1,6 +1,6 @@
 package com.yourname.ai
 
-import io.github.jan.supabase.auth.currentUserOrNull
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
