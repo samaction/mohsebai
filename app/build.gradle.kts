@@ -79,6 +79,9 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
+    // Supabase Postgrest serializes @Serializable models at runtime.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+
     // Supabase
     val supabaseVersion = "3.1.4"
     implementation(platform("io.github.jan-tennert.supabase:bom:$supabaseVersion"))
