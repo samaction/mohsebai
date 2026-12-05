@@ -1,0 +1,41 @@
+# Android / Gradle
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.DS_Store
+
+# Signing keys and local secrets
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
+
+# Node.js (Telegram bot)
+telegram-bot/node_modules/
+telegram-bot/.env
+npm-debug.log*
+
+# Operating system files
+Thumbs.db
+desktop.ini
+ntuser.ini
+*-windows.xml
+IntelGraphicsProfiles/
+
+# Temporary files
+*.tmp
+*.log
+test_write.txt
