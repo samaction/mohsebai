@@ -51,13 +51,16 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     var isLoggedIn by remember { mutableStateOf(false) }
+                    val scope = rememberCoroutineScope()
 
                     if (!isLoggedIn) {
                         LoginScreen(onLoginSuccess = { isLoggedIn = true })
                     } else {
                         MainDashboardScreen(onLogout = {
-                            SupabaseClient.client.auth.signOut()
-                            isLoggedIn = false
+                            scope.launch {
+                                SupabaseClient.client.auth.signOut()
+                                isLoggedIn = false
+                            }
                         })
                     }
                 }
