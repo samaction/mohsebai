@@ -1,8 +1,9 @@
 package com.yourname.ai
 
-import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.SupabaseClient as SupabaseSdkClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -27,7 +28,7 @@ class AccountingValidationException(message: String) : IllegalArgumentException(
 
 /** Owns all reads and writes for the Supabase accounting ledger. */
 class AccountingRepository(
-    private val client: SupabaseClient = SupabaseClient.client
+    private val client: SupabaseSdkClient = SupabaseClient.client
 ) {
     suspend fun getAccounts(): List<AccountingAccount> {
         val userId = requireUserId()

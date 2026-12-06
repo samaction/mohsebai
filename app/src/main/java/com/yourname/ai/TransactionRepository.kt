@@ -1,6 +1,6 @@
 package com.yourname.ai
 
-import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.SupabaseClient as SupabaseSdkClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import kotlinx.serialization.SerialName
@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
 /** Validates and persists operational transactions to Supabase and the local cache. */
 class TransactionRepository(
     private val localDao: TransactionDao? = null,
-    private val client: SupabaseClient = SupabaseClient.client
+    private val client: SupabaseSdkClient = SupabaseClient.client
 ) {
     suspend fun save(transaction: TransactionEntity, accountId: Long? = null) {
         if (transaction.title.isBlank()) throw IllegalArgumentException("عنوان المعاملة مطلوب")
