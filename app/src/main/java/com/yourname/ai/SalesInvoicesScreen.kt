@@ -1,263 +1,108 @@
 package com.yourname.ai
 
-import androidx.compose.foundation.background
+import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 @Composable
 fun SalesInvoicesScreen() {
-    val context = LocalContext.current
-    val db = remember { AppDatabase.getDatabase(context) }
+    val repository = remember { InvoiceRepository() }
+    val inventoryRepository = remember { InventoryRepository() }
+    val contactRepository = remember { ContactRepository() }
     val scope = rememberCoroutineScope()
+    var invoices by remember { mutableStateOf(emptyList<InvoiceRecord>()) }
+    var items by remember { mutableStateOf(emptyList<InventoryItemRecord>()) }
+    var contacts by remember { mutableStateOf(emptyList<ContactRecord>()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showCreate by remember { mutableStateOf(false) }
 
-    val invoices by db.accountingDao().getAllInvoices().collectAsState(initial = emptyList())
-    var showCreateDialog by remember { mutableStateOf(false) }
+    fun refresh() { scope.launch {
+        loading = true
+        try { invoices = repository.getInvoices(); items = inventoryRepository.getItems(); contacts = contactRepository.getContacts() }
+        catch (e: Exception) { error = e.message ?: "تعذر تحميل الفواتير" }
+        finally { loading = false }
+    } }
+    LaunchedEffect(Unit) { refresh() }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.PointOfSale,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text("فواتير المبيعات والمشتريات", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("إصدار ومعاينة الفواتير الرسمية", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Button(
-                onClick = { showCreateDialog = true },
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("فاتورة جديدة")
-            }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column { Text("الفواتير", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text("المبيعات والمشتريات المرحّلة", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Button(onClick = { showCreate = true }) { Text("فاتورة جديدة") }
         }
-
-        if (invoices.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Default.Receipt,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text("لا توجد فواتير صادرة بعد", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(invoices) { inv ->
-                    InvoiceCardItem(invoice = inv)
-                }
-            }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        when { loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            invoices.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("لا توجد فواتير مسجلة") }
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(invoices) { inv ->
+                Card(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column { Text(inv.invoiceNumber, fontWeight = FontWeight.Bold); Text("${inv.customerOrSupplier} · ${if (inv.type == "SALE") "مبيعات" else "مشتريات"}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Text(formatCurrency(inv.totalAmount), fontWeight = FontWeight.SemiBold)
+                } }
+            } }
         }
     }
-
-    if (showCreateDialog) {
-        CreateInvoiceDialog(
-            onDismiss = { showCreateDialog = false },
-            onSave = { invType, customerName, paymentMethod, amount ->
-                scope.launch {
-                    val invoiceNumber = "INV-${System.currentTimeMillis().toString().takeLast(5)}"
-                    db.accountingDao().insertInvoice(
-                        InvoiceEntity(
-                            invoiceNumber = invoiceNumber,
-                            type = invType,
-                            customerOrSupplier = customerName,
-                            paymentMethod = paymentMethod,
-                            totalAmount = amount
-                        )
-                    )
-                    // قيد محاسبي مزدوج تلقائي
-                    val isSale = invType == InvoiceType.SALE
-                    val journalEntry = JournalEntryEntity(
-                        entryNumber = "JV-${System.currentTimeMillis().toString().takeLast(5)}",
-                        debitAccountCode = if (paymentMethod == PaymentMethod.CASH) "1010" else (if (paymentMethod == PaymentMethod.BANK) "1020" else "2010"),
-                        creditAccountCode = if (isSale) "4010" else "1010",
-                        amount = amount,
-                        statement = "قيد فاتورة ${if (isSale) "مبيعات" else "مشتريات"} رقم $invoiceNumber ($customerName)"
-                    )
-                    db.accountingDao().insertJournalEntry(journalEntry)
-                }
-            }
-        )
-    }
-}
-
-@Composable
-fun InvoiceCardItem(invoice: InvoiceEntity) {
-    val isSale = invoice.type == InvoiceType.SALE
-    val accentColor = if (isSale) Color(0xFF10B981) else Color(0xFFEF4444)
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(accentColor.copy(alpha = 0.15f), shape = RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Receipt,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(text = invoice.invoiceNumber, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(text = "${invoice.customerOrSupplier} • ${invoice.paymentMethod.name}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Text(text = formatCurrency(invoice.totalAmount), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = accentColor)
-        }
-    }
+    if (showCreate) CreateInvoiceForm(items, contacts, onDismiss = { showCreate = false }, onSave = { type, contact, payment, lines ->
+        scope.launch { try { repository.createInvoice(type, contact.id, contact.name, payment, lines); showCreate = false; error = null; refresh() } catch (e: Exception) { error = e.message ?: "تعذر إنشاء الفاتورة" } }
+    })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CreateInvoiceDialog(
-    onDismiss: () -> Unit,
-    onSave: (InvoiceType, String, PaymentMethod, Double) -> Unit
-) {
-    var invType by remember { mutableStateOf(InvoiceType.SALE) }
-    var customerName by remember { mutableStateOf("") }
-    var paymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
-    var amountText by remember { mutableStateOf("") }
-
+private fun CreateInvoiceForm(items: List<InventoryItemRecord>, contacts: List<ContactRecord>, onDismiss: () -> Unit, onSave: (InvoiceType, ContactRecord, PaymentMethod, List<InvoiceLineDraft>) -> Unit) {
+    val context = LocalContext.current
+    var type by remember { mutableStateOf(InvoiceType.SALE) }
+    var payment by remember { mutableStateOf(PaymentMethod.CASH) }
+    var contact by remember { mutableStateOf<ContactRecord?>(null) }
+    var item by remember { mutableStateOf<InventoryItemRecord?>(null) }
+    var quantity by remember { mutableStateOf("1") }
+    var unitPrice by remember { mutableStateOf("") }
+    var expandedContact by remember { mutableStateOf(false) }
+    var expandedItem by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val validContacts = contacts.filter { it.type == if (type == InvoiceType.SALE) "CUSTOMER" else "SUPPLIER" }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text("إصدار فاتورة جديدة", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = invType == InvoiceType.SALE,
-                    onClick = { invType = InvoiceType.SALE },
-                    label = { Text("فاتورة مبيعات") },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = invType == InvoiceType.PURCHASE,
-                    onClick = { invType = InvoiceType.PURCHASE },
-                    label = { Text("فاتورة مشتريات") },
-                    modifier = Modifier.weight(1f)
-                )
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("فاتورة جديدة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(type == InvoiceType.SALE, { type = InvoiceType.SALE; contact = null }, label = { Text("مبيعات") })
+                FilterChip(type == InvoiceType.PURCHASE, { type = InvoiceType.PURCHASE; contact = null }, label = { Text("مشتريات") })
             }
-
-            OutlinedTextField(
-                value = customerName,
-                onValueChange = { customerName = it },
-                label = { Text(if (invType == InvoiceType.SALE) "اسم العميل" else "اسم المورد") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Text("طريقة السداد:", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = paymentMethod == PaymentMethod.CASH,
-                    onClick = { paymentMethod = PaymentMethod.CASH },
-                    label = { Text("نقداً") },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = paymentMethod == PaymentMethod.CREDIT,
-                    onClick = { paymentMethod = PaymentMethod.CREDIT },
-                    label = { Text("آجل/ذمة") },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = paymentMethod == PaymentMethod.BANK,
-                    onClick = { paymentMethod = PaymentMethod.BANK },
-                    label = { Text("بنك") },
-                    modifier = Modifier.weight(1f)
-                )
+            ExposedDropdownMenuBox(expanded = expandedContact, onExpandedChange = { expandedContact = it }) {
+                OutlinedTextField(contact?.name ?: "", { }, readOnly = true, label = { Text(if(type == InvoiceType.SALE) "العميل" else "المورد") }, modifier = Modifier.fillMaxWidth().menuAnchor())
+                ExposedDropdownMenu(expanded = expandedContact, onDismissRequest = { expandedContact = false }) { validContacts.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = { contact = c; expandedContact = false }) } }
             }
-
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { amountText = it },
-                label = { Text("إجمالي الفاتورة ($ USD)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Button(
-                onClick = {
-                    val amount = amountText.toDoubleOrNull() ?: 0.0
-                    if (customerName.isNotBlank() && amount > 0) {
-                        onSave(invType, customerName, paymentMethod, amount)
-                        onDismiss()
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-            ) {
-                Text("حفظ وإصدار الفاتورة الرسميّة", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            ExposedDropdownMenuBox(expanded = expandedItem, onExpandedChange = { expandedItem = it }) {
+                OutlinedTextField(item?.itemName ?: "", { }, readOnly = true, label = { Text("الصنف (${items.size})") }, modifier = Modifier.fillMaxWidth().menuAnchor())
+                ExposedDropdownMenu(expanded = expandedItem, onDismissRequest = { expandedItem = false }) { items.forEach { p -> DropdownMenuItem(text = { Text("${p.itemName} · المتاح ${p.quantityInStock}") }, onClick = { item = p; unitPrice = if(type == InvoiceType.SALE) p.unitSellingPrice.toString() else p.unitPurchasePrice.toString(); expandedItem = false }) } }
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(quantity, { quantity = it }, label = { Text("الكمية") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(unitPrice, { unitPrice = it }, label = { Text("سعر الوحدة") }, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { PaymentMethod.entries.forEach { p -> FilterChip(payment == p, { payment = p }, label = { Text(when(p) { PaymentMethod.CASH -> "نقد"; PaymentMethod.BANK -> "بنك"; PaymentMethod.CREDIT -> "آجل" }) }) } }
+            OutlinedButton(onClick = { runCatching { context.startActivity(Intent("android.media.action.IMAGE_CAPTURE")) }.onFailure { error = "تعذر فتح الكاميرا" } }) { Icon(Icons.Default.CameraAlt, null); Spacer(Modifier.width(6.dp)); Text("تصوير فاتورة · OCR قريباً") }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button(enabled = !busy && contact != null && item != null, modifier = Modifier.fillMaxWidth(), onClick = {
+                val q = quantity.toDoubleOrNull(); val price = unitPrice.toDoubleOrNull(); val selected = item
+                if(q == null || price == null || q <= 0 || price < 0) error = "أدخل كمية وسعراً صحيحين"
+                else if(type == InvoiceType.SALE && selected != null && q > selected.quantityInStock) error = "الكمية المطلوبة أكبر من المخزون"
+                else { busy = true; val c = contact!!; onSave(type, c, payment, listOf(InvoiceLineDraft(selected!!.id,q,price))); busy = false }
+            }) { if(busy) CircularProgressIndicator(Modifier.size(20.dp)) else Text("حفظ وترحيل الفاتورة") }
         }
     }
 }

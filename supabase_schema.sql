@@ -482,3 +482,126 @@ revoke all on function public.ensure_default_chart(text) from public;
 revoke all on function public.post_double_entry(text, text, text, numeric, numeric, text, bigint) from public;
 grant execute on function public.ensure_default_chart(text) to authenticated;
 grant execute on function public.post_double_entry(text, text, text, numeric, numeric, text, bigint) to authenticated;
+
+-- Invoice inventory links and atomic invoice posting.
+do $$ begin
+    if not exists (select 1 from pg_constraint where conname = 'inventory_items_user_id_key') then
+        alter table public.inventory_items add constraint inventory_items_user_id_key unique (user_id, id);
+    end if;
+end $$;
+alter table public.invoice_items add column if not exists user_id text;
+alter table public.invoice_items add column if not exists inventory_item_id bigint;
+update public.invoice_items ii set user_id = i.user_id from public.invoices i where ii.invoice_id = i.id and ii.user_id is null;
+do $$ begin
+    if not exists (select 1 from pg_constraint where conname = 'invoice_items_user_invoice_fk') then
+        alter table public.invoice_items add constraint invoice_items_user_invoice_fk
+            foreign key (user_id, invoice_id) references public.invoices(user_id, id) on delete restrict not valid;
+    end if;
+    if not exists (select 1 from pg_constraint where conname = 'invoice_items_inventory_fk') then
+        alter table public.invoice_items add constraint invoice_items_inventory_fk
+            foreign key (user_id, inventory_item_id) references public.inventory_items(user_id, id) on delete restrict not valid;
+    end if;
+end $$;
+alter table public.inventory_items enable row level security;
+do $$ begin
+    if not exists (select 1 from pg_policies where schemaname='public' and tablename='inventory_items' and policyname='inventory_owner_access') then
+        create policy inventory_owner_access on public.inventory_items for all to authenticated
+            using (user_id = auth.uid()::text) with check (user_id = auth.uid()::text);
+    end if;
+end $$;
+grant select, insert, delete on public.inventory_items to authenticated;
+revoke update on public.inventory_items from anon, authenticated;
+grant select, insert on public.invoice_items to authenticated;
+grant select, insert, delete on public.contacts to authenticated;
+grant select on public.invoices to authenticated;
+
+create or replace function public.create_invoice_with_items(
+    p_user_id text, p_type text, p_contact_id bigint, p_contact_name text,
+    p_payment_method text, p_invoice_date bigint, p_items jsonb
+) returns bigint
+language plpgsql security definer set search_path = public
+as $$
+declare
+    v_contact public.contacts%rowtype;
+    v_item record;
+    v_inventory public.inventory_items%rowtype;
+    v_invoice_id bigint;
+    v_entry_id bigint;
+    v_total numeric(18,2) := 0;
+    v_cost numeric(18,2) := 0;
+    v_line_total numeric(18,2);
+    v_quantity numeric(18,3);
+    v_unit_price numeric(18,2);
+    v_old_quantity numeric(18,3);
+    v_old_value numeric(18,2);
+    v_new_cost numeric(18,2);
+    v_counter_account text;
+    v_contact_type text;
+    v_number text := 'INV-' || gen_random_uuid()::text;
+begin
+    if auth.uid() is null or auth.uid()::text <> p_user_id then raise exception 'Unauthorized' using errcode='42501'; end if;
+    if p_type not in ('SALE','PURCHASE') or p_payment_method not in ('CASH','BANK','CREDIT') then raise exception 'Invalid invoice type or payment method' using errcode='23514'; end if;
+    if p_invoice_date is null or p_invoice_date <= 0 or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items)=0 then raise exception 'Invoice date and items are required' using errcode='23514'; end if;
+    perform public.ensure_default_chart(p_user_id);
+    select * into v_contact from public.contacts where id=p_contact_id and user_id=p_user_id for update;
+    v_contact_type := case when p_type='SALE' then 'CUSTOMER' else 'SUPPLIER' end;
+    if not found or v_contact.type <> v_contact_type then raise exception 'Select a valid customer or supplier' using errcode='23503'; end if;
+
+    -- Lock all requested products in ID order, then validate stock before writing anything.
+    perform id from public.inventory_items where user_id=p_user_id and id in
+        (select (x->>'inventory_item_id')::bigint from jsonb_array_elements(p_items) x)
+        order by id for update;
+    for v_item in select * from jsonb_array_elements(p_items) loop
+        if coalesce((v_item->>'quantity')::numeric,0) <= 0 or coalesce((v_item->>'unit_price')::numeric,-1) < 0 then raise exception 'Invalid invoice line' using errcode='23514'; end if;
+        select * into v_inventory from public.inventory_items where id=(v_item->>'inventory_item_id')::bigint and user_id=p_user_id;
+        if not found then raise exception 'Inventory item not found' using errcode='23503'; end if;
+        v_quantity := (v_item->>'quantity')::numeric;
+        v_unit_price := (v_item->>'unit_price')::numeric;
+        if p_type='SALE' and v_inventory.quantity_in_stock < v_quantity then raise exception 'Insufficient stock for %',v_inventory.item_name using errcode='23514'; end if;
+        v_line_total := round(v_quantity*v_unit_price,2);
+        v_total := v_total + v_line_total;
+        if p_type='SALE' then v_cost := v_cost + round(v_quantity*v_inventory.unit_purchase_price,2); end if;
+    end loop;
+    if v_total <= 0 then raise exception 'Invoice total must be positive' using errcode='23514'; end if;
+    v_counter_account := case when p_payment_method='CASH' then '1010' when p_payment_method='BANK' then '1020' when p_type='SALE' then '1040' else '2010' end;
+    insert into public.invoices(user_id,invoice_number,type,customer_or_supplier,payment_method,total_amount,date,contact_id)
+    values(p_user_id,v_number,p_type,v_contact.name,p_payment_method,v_total,p_invoice_date,p_contact_id) returning id into v_invoice_id;
+    for v_item in select * from jsonb_array_elements(p_items) loop
+        select * into v_inventory from public.inventory_items where id=(v_item->>'inventory_item_id')::bigint and user_id=p_user_id for update;
+        v_quantity := (v_item->>'quantity')::numeric;
+        v_unit_price := (v_item->>'unit_price')::numeric;
+        v_line_total := round(v_quantity*v_unit_price,2);
+        insert into public.invoice_items(user_id,invoice_id,inventory_item_id,item_name,quantity,unit_price,total_price)
+        values(p_user_id,v_invoice_id,v_inventory.id,v_inventory.item_name,v_quantity,v_unit_price,v_line_total);
+        if p_type='SALE' then
+            update public.inventory_items set quantity_in_stock=quantity_in_stock-v_quantity where id=v_inventory.id and user_id=p_user_id;
+        else
+            v_old_quantity := v_inventory.quantity_in_stock;
+            v_old_value := round(v_old_quantity*v_inventory.unit_purchase_price,2);
+            v_new_cost := case when v_old_quantity+v_quantity=0 then v_unit_price else round((v_old_value+v_line_total)/(v_old_quantity+v_quantity),2) end;
+            update public.inventory_items set quantity_in_stock=quantity_in_stock+v_quantity, unit_purchase_price=v_new_cost where id=v_inventory.id and user_id=p_user_id;
+        end if;
+    end loop;
+    if p_type='SALE' then
+        v_entry_id := public.post_double_entry(p_user_id,v_counter_account,'4010',v_total,v_total,'فاتورة مبيعات '||v_number||' - '||v_contact.name,p_invoice_date);
+        if v_cost > 0 then perform public.post_double_entry(p_user_id,'5010','1030',v_cost,v_cost,'تكلفة بضاعة مباعة '||v_number,p_invoice_date); end if;
+        update public.contacts set total_balance=total_balance+case when p_payment_method='CREDIT' then v_total else 0 end where id=p_contact_id and user_id=p_user_id;
+    else
+        v_entry_id := public.post_double_entry(p_user_id,'1030',v_counter_account,v_total,v_total,'فاتورة مشتريات '||v_number||' - '||v_contact.name,p_invoice_date);
+        update public.contacts set total_balance=total_balance+case when p_payment_method='CREDIT' then v_total else 0 end where id=p_contact_id and user_id=p_user_id;
+    end if;
+    update public.invoices set journal_entry_id=v_entry_id where id=v_invoice_id and user_id=p_user_id;
+    return v_invoice_id;
+end;
+$$;
+revoke all on function public.create_invoice_with_items(text,text,bigint,text,text,bigint,jsonb) from public;
+grant execute on function public.create_invoice_with_items(text,text,bigint,text,text,bigint,jsonb) to authenticated;
+
+alter table public.user_memories enable row level security;
+do $$ begin
+    if not exists (select 1 from pg_policies where schemaname='public' and tablename='user_memories' and policyname='user_memories_owner_access') then
+        create policy user_memories_owner_access on public.user_memories for all to authenticated
+            using (user_id=auth.uid()::text) with check (user_id=auth.uid()::text);
+    end if;
+end $$;
+grant select, insert, update, delete on public.user_memories to authenticated;
