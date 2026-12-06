@@ -16,10 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yourname.ai.ui.theme.MohasibTheme
 import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.launch
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -59,63 +56,22 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class DashboardSummary(
-    val liquidity: Double,
-    val revenue: Double,
-    val expenses: Double
-)
-
-@Serializable
-private data class DashboardAccountRow(
-    @SerialName("account_code") val accountCode: String,
-    @SerialName("account_name") val accountName: String,
-    val category: String,
-    @SerialName("current_balance") val currentBalance: Double
-)
-
-private suspend fun loadDashboardSummary(): DashboardSummary {
-    val client = SupabaseClient.client
-    val userId = client.auth.currentUserOrNull()?.id ?: "main_user"
-    val accounts = client.from("chart_of_accounts").select {
-        filter { eq("user_id", userId) }
-    }.decodeList<DashboardAccountRow>()
-
-    val liquidity = accounts.asSequence()
-        .filter { it.category == "ASSET" && it.isCashOrBankAccount() }
-        .sumOf { it.currentBalance }
-    val revenue = accounts.asSequence()
-        .filter { it.category == "REVENUE" }
-        .sumOf { it.currentBalance }
-    val expenses = accounts.asSequence()
-        .filter { it.category == "EXPENSE" }
-        .sumOf { it.currentBalance }
-
-    return DashboardSummary(liquidity, revenue, expenses)
-}
-
-private fun DashboardAccountRow.isCashOrBankAccount(): Boolean {
-    val name = accountName.lowercase(Locale.ROOT)
-    return accountCode.startsWith("10") || listOf("صندوق", "نقد", "بنك", "خزينة", "cash", "bank")
-        .any { keyword -> name.contains(keyword) }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainDashboardScreen(onLogout: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val db = remember { AppDatabase.getDatabase(context) }
+    val accountingRepository = remember { AccountingRepository() }
     val scope = rememberCoroutineScope()
 
     var currentTab by remember { mutableStateOf(AppNavTab.DASHBOARD) }
-    var showAddEntry by remember { mutableStateOf(false) }
+    var showNewJournalEntry by remember { mutableStateOf(false) }
     var showAiChat by remember { mutableStateOf(false) }
-    var summary by remember { mutableStateOf<DashboardSummary?>(null) }
+    var summary by remember { mutableStateOf<AccountingBalances?>(null) }
     var summaryLoading by remember { mutableStateOf(true) }
     var summaryFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         try {
-            summary = loadDashboardSummary()
+            summary = accountingRepository.getBalances()
         } catch (_: Exception) {
             summaryFailed = true
         } finally {
@@ -176,7 +132,7 @@ fun MainDashboardScreen(onLogout: () -> Unit) {
         floatingActionButton = {
             if (currentTab == AppNavTab.DASHBOARD) {
                 ExtendedFloatingActionButton(
-                    onClick = { showAddEntry = true },
+                    onClick = { showNewJournalEntry = true },
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
                     text = { Text("قيد جديد", fontWeight = FontWeight.SemiBold) },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -200,25 +156,19 @@ fun MainDashboardScreen(onLogout: () -> Unit) {
         }
     }
 
-    if (showAddEntry) {
-        AddTransactionBottomSheet(
-            onDismiss = { showAddEntry = false },
-            onSave = { title, amount, type, category, paymentMethod, note ->
+    if (showNewJournalEntry) {
+        NewJournalEntrySheet(
+            repository = accountingRepository,
+            onDismiss = { showNewJournalEntry = false },
+            onSaved = {
+                showNewJournalEntry = false
                 scope.launch {
-                    val methodLabel = when (paymentMethod) {
-                        PaymentMethod.CASH -> "نقداً"
-                        PaymentMethod.CREDIT -> "ذمة"
-                        PaymentMethod.BANK -> "بنك"
+                    try {
+                        summary = accountingRepository.getBalances()
+                        summaryFailed = false
+                    } catch (_: Exception) {
+                        summaryFailed = true
                     }
-                    db.transactionDao().insertTransaction(
-                        TransactionEntity(
-                            title = "$title [$methodLabel]",
-                            amount = amount,
-                            type = type,
-                            category = category,
-                            note = note
-                        )
-                    )
                 }
             }
         )
@@ -232,7 +182,7 @@ fun MainDashboardScreen(onLogout: () -> Unit) {
 @Composable
 private fun DashboardContent(
     modifier: Modifier = Modifier,
-    summary: DashboardSummary?,
+    summary: AccountingBalances?,
     isLoading: Boolean,
     hasError: Boolean
 ) {
@@ -263,7 +213,7 @@ private fun DashboardContent(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "السيولة المتاحة",
+                    text = "إجمالي الأصول",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f)
                 )
@@ -274,7 +224,7 @@ private fun DashboardContent(
                         strokeWidth = 2.dp
                     )
                     summary != null -> Text(
-                        text = valueFormatter.format(summary.liquidity),
+                        text = valueFormatter.format(summary.assets),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary
@@ -297,20 +247,20 @@ private fun DashboardContent(
         }
 
         SummaryMetricCard(
-            title = "إجمالي الإيرادات",
-            amount = summary?.revenue,
+            title = "إجمالي الخصوم",
+            amount = summary?.liabilities,
             isLoading = isLoading,
             hasError = hasError,
             formatter = valueFormatter,
-            icon = Icons.Default.TrendingUp
+            icon = Icons.Default.AccountBalance
         )
         SummaryMetricCard(
-            title = "إجمالي المصروفات",
-            amount = summary?.expenses,
+            title = "صافي الربح",
+            amount = summary?.netProfit,
             isLoading = isLoading,
             hasError = hasError,
             formatter = valueFormatter,
-            icon = Icons.Default.TrendingDown
+            icon = Icons.Default.ShowChart
         )
     }
 }

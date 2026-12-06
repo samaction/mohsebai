@@ -19,6 +19,7 @@ class AiAgentService(private val context: Context) {
 
     private val db = AppDatabase.getDatabase(context)
     private val memoryManager = SupabaseMemoryManager()
+    private val transactionRepository = TransactionRepository(db.transactionDao())
 
     val systemEnvironmentContext = """
         أنا المحاسب المستشار والوكيل الذكي المالي والمؤسسي المفتوح.
@@ -111,7 +112,7 @@ class AiAgentService(private val context: Context) {
                 note = "إدخال حر بواسطة الوكيل الذكي"
             )
 
-            db.transactionDao().insertTransaction(transaction)
+            transactionRepository.save(transaction)
 
             val reply = when (type) {
                 TransactionType.INCOME -> "✅ تم تسجيل إيرادك بقيمة $$amount تحت فئة $category وتحديث أرباحك."
