@@ -18,7 +18,7 @@ class SupabaseMemoryManager {
     private val client get() = SupabaseClient.client
 
     suspend fun saveMemorySnippet(key: String, content: String) {
-        val userId = client.auth.currentUserOrNull()?.id ?: "guest_user"
+        val userId = client.auth.currentUserOrNull()?.id ?: throw IllegalStateException("سجّل الدخول لحفظ الذاكرة")
         client.from("user_memories").upsert(
             MemoryRow(userId, key, content, System.currentTimeMillis())
         ) {
@@ -27,7 +27,7 @@ class SupabaseMemoryManager {
     }
 
     suspend fun loadAllMemory(): Map<String, String> = try {
-        val userId = client.auth.currentUserOrNull()?.id ?: "guest_user"
+        val userId = client.auth.currentUserOrNull()?.id ?: throw IllegalStateException("سجّل الدخول لحفظ الذاكرة")
         client.from("user_memories").select {
             filter { eq("user_id", userId) }
         }.decodeList<MemoryRow>().associate { it.key to it.content }
