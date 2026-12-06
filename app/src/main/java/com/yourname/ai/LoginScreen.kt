@@ -6,7 +6,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
@@ -61,26 +60,6 @@ fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // أيقونة التطبيق العصرية
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .background(
-                            brush = Brush.linearGradient(
-                                colors = listOf(Color(0xFF10B981), Color(0xFF059669))
-                            ),
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AccountBalanceWallet,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-
                 Text(
                     text = if (isSignUp) "إنشاء حساب مؤسسي جديد" else "مرحباً بك في محاسب AI",
                     fontSize = 22.sp,
@@ -95,20 +74,6 @@ fun LoginScreen(
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
-
-                // زر تسجيل الدخول الرسمي عبر حساب Google
-                Button(
-                    onClick = {
-                        onLoginSuccess()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4285F4))
-                ) {
-                    Text("🔍 تسجيل الدخول باستخدام حساب Google", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -192,17 +157,6 @@ fun LoginScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                }
-
-                // زر الدخول كزائر / تخطي الدخول
-                OutlinedButton(
-                    onClick = { onLoginSuccess() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text("المتابعة كزائر بدون حساب")
                 }
 
                 // التبديل بين التسجيل والدخول

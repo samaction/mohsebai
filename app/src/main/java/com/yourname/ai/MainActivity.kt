@@ -64,6 +64,7 @@ fun MainDashboardScreen(onLogout: () -> Unit) {
 
     var currentTab by remember { mutableStateOf(AppNavTab.DASHBOARD) }
     var showNewJournalEntry by remember { mutableStateOf(false) }
+    var showChartOfAccounts by remember { mutableStateOf(false) }
     var showAiChat by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<AccountingBalances?>(null) }
     var summaryLoading by remember { mutableStateOf(true) }
@@ -86,6 +87,9 @@ fun MainDashboardScreen(onLogout: () -> Unit) {
                     Text("الرئيسية", fontWeight = FontWeight.SemiBold)
                 },
                 actions = {
+                    IconButton(onClick = { showChartOfAccounts = true }) {
+                        Icon(Icons.Default.AccountTree, contentDescription = "دليل الحسابات")
+                    }
                     IconButton(onClick = onLogout) {
                         Icon(Icons.Default.Logout, contentDescription = "تسجيل الخروج")
                     }
@@ -171,6 +175,13 @@ fun MainDashboardScreen(onLogout: () -> Unit) {
                     }
                 }
             }
+        )
+    }
+
+    if (showChartOfAccounts) {
+        ChartOfAccountsDialog(
+            repository = accountingRepository,
+            onDismiss = { showChartOfAccounts = false }
         )
     }
 
