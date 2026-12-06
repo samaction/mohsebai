@@ -65,6 +65,7 @@ fun MainDashboardScreen(onLogout: () -> Unit) {
     var currentTab by remember { mutableStateOf(AppNavTab.DASHBOARD) }
     var showNewJournalEntry by remember { mutableStateOf(false) }
     var showChartOfAccounts by remember { mutableStateOf(false) }
+    var showFinancialReports by remember { mutableStateOf(false) }
     var showAiChat by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<AccountingBalances?>(null) }
     var summaryLoading by remember { mutableStateOf(true) }
@@ -80,6 +81,17 @@ fun MainDashboardScreen(onLogout: () -> Unit) {
         }
     }
 
+    LaunchedEffect(currentTab) {
+        if (currentTab == AppNavTab.DASHBOARD) {
+            try {
+                summary = accountingRepository.getBalances()
+                summaryFailed = false
+            } catch (_: Exception) {
+                summaryFailed = true
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
@@ -89,6 +101,9 @@ fun MainDashboardScreen(onLogout: () -> Unit) {
                 actions = {
                     IconButton(onClick = { showChartOfAccounts = true }) {
                         Icon(Icons.Default.AccountTree, contentDescription = "دليل الحسابات")
+                    }
+                    IconButton(onClick = { showFinancialReports = true }) {
+                        Icon(Icons.Default.Assessment, contentDescription = "التقارير")
                     }
                     IconButton(onClick = onLogout) {
                         Icon(Icons.Default.Logout, contentDescription = "تسجيل الخروج")
@@ -185,6 +200,10 @@ fun MainDashboardScreen(onLogout: () -> Unit) {
         )
     }
 
+    if (showFinancialReports) {
+        FinancialReportsDialog(onDismiss = { showFinancialReports = false })
+    }
+
     if (showAiChat) {
         AiChatDialog(onDismiss = { showAiChat = false })
     }
@@ -273,6 +292,36 @@ private fun DashboardContent(
             formatter = valueFormatter,
             icon = Icons.Default.ShowChart
         )
+
+        SummaryMetricCard(
+            title = "إجمالي الإيرادات",
+            amount = summary?.revenue,
+            isLoading = isLoading,
+            hasError = hasError,
+            formatter = valueFormatter,
+            icon = Icons.Default.TrendingUp
+        )
+        SummaryMetricCard(
+            title = "إجمالي المصروفات",
+            amount = summary?.expenses,
+            isLoading = isLoading,
+            hasError = hasError,
+            formatter = valueFormatter,
+            icon = Icons.Default.TrendingDown
+        )
+
+        if (summary != null) {
+            val maxValue = maxOf(summary.revenue, summary.expenses, 1.0)
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("توزيع الإيرادات والمصروفات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("الإيرادات", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(progress = { (summary.revenue / maxValue).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    Text("المصروفات", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(progress = { (summary.expenses / maxValue).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.tertiary)
+                }
+            }
+        }
     }
 }
 

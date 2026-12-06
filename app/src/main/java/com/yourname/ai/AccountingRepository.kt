@@ -21,7 +21,9 @@ data class AccountingAccount(
 data class AccountingBalances(
     val assets: Double,
     val liabilities: Double,
-    val netProfit: Double
+    val netProfit: Double,
+    val revenue: Double = 0.0,
+    val expenses: Double = 0.0
 )
 
 class AccountingValidationException(message: String) : IllegalArgumentException(message)
@@ -46,7 +48,9 @@ class AccountingRepository(
             assets = accounts.filter { it.category == AccountCategory.ASSET }.sumOf { it.balance },
             liabilities = accounts.filter { it.category == AccountCategory.LIABILITY }.sumOf { it.balance },
             netProfit = accounts.filter { it.category == AccountCategory.REVENUE }.sumOf { it.balance } -
-                accounts.filter { it.category == AccountCategory.EXPENSE }.sumOf { it.balance }
+                accounts.filter { it.category == AccountCategory.EXPENSE }.sumOf { it.balance },
+            revenue = accounts.filter { it.category == AccountCategory.REVENUE }.sumOf { it.balance },
+            expenses = accounts.filter { it.category == AccountCategory.EXPENSE }.sumOf { it.balance }
         )
     }
 
