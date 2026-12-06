@@ -363,3 +363,6 @@ private fun SummaryMetricCard(
         }
     }
 }
+
+fun formatCurrency(amount: Double): String =
+    NumberFormat.getCurrencyInstance(Locale.US).format(amount)
